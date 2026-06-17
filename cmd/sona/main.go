@@ -68,10 +68,7 @@ func main() {
 	// A name: run that project (case-insensitive match).
 	for _, p := range params {
 		if strings.EqualFold(p.Project, opts.project) {
-			if err := sonatype.Check(p); err != nil {
-				fmt.Fprintf(os.Stderr, "error checking %s: %v\n", p.Project, err)
-				os.Exit(1)
-			}
+			sonatype.Check(p)
 			return
 		}
 	}

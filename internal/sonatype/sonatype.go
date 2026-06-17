@@ -36,7 +36,7 @@ func strp(s string) *string { return &s }
 // Debug, when true, prints the URL being checked before each request.
 var Debug = false
 
-var httpClient = &http.Client{Timeout: 5 * time.Second}
+var httpClient = &http.Client{Timeout: 30 * time.Second}
 
 // CheckerParams describes one project to check. JSON property names use
 // underscores to match the shared .sonatype-checker.json config file.
@@ -63,25 +63,22 @@ func LoadParams(filename string) ([]CheckerParams, error) {
 }
 
 // Check runs the release and snapshot checks for a single project, printing the
-// results to stdout (matching the Java output format).
-func Check(p CheckerParams) error {
+// results to stdout (matching the Java output format). Per-artifact errors
+// (timeouts, parse failures, etc.) are reported in place and never abort the
+// run.
+func Check(p CheckerParams) {
 	fmt.Printf("\n%s %s:%s\n", p.Project, p.GroupID, p.Component)
 	fmt.Println("  RELEASES")
 	for _, vr := range p.ReleaseVersions {
-		if err := check(p.GroupID, p.Component, p.JdkQualifiers, vr, releaseLabel, releaseMetadataTemplate); err != nil {
-			return err
-		}
+		check(p.GroupID, p.Component, p.JdkQualifiers, vr, releaseLabel, releaseMetadataTemplate)
 	}
 	fmt.Println("  SNAPSHOTS")
 	for _, vs := range p.SnapshotVersions {
-		if err := check(p.GroupID, p.Component, p.JdkQualifiers, vs, snapshotLabel, snapshotMetadataTemplate); err != nil {
-			return err
-		}
+		check(p.GroupID, p.Component, p.JdkQualifiers, vs, snapshotLabel, snapshotMetadataTemplate)
 	}
-	return nil
 }
 
-func check(groupID, component string, jdkQualifiers []string, version, labelTemplate, metaTemplate string) error {
+func check(groupID, component string, jdkQualifiers []string, version, labelTemplate, metaTemplate string) {
 	// jdkQualifiers from JSON is a []string where an empty/absent string means
 	// "no qualifier" (the JSON encodes that as null, decoded to "").
 	quals := jdkQualifiers
@@ -106,7 +103,8 @@ func check(groupID, component string, jdkQualifiers []string, version, labelTemp
 
 		body, err := ReadURL(url)
 		if err != nil {
-			return err
+			fmt.Printf("    %s\n    | ERROR: %s\n    | Url: %s\n", ident, err, url)
+			continue
 		}
 		if body == "" {
 			fmt.Printf("    %s\n    | Not Found\n    | Url: %s\n", ident, url)
@@ -116,18 +114,19 @@ func check(groupID, component string, jdkQualifiers []string, version, labelTemp
 		if strings.Contains(metaTemplate, "-SNAPSHOT") {
 			meta, err := ParseSnapshotMetadata(body)
 			if err != nil {
-				return err
+				fmt.Printf("    %s\n    | ERROR: %s\n    | Url: %s\n", ident, err, url)
+				continue
 			}
 			fmt.Printf("    %s\n    | Last Updated: %s\n    | Url: %s\n", ident, meta.LastUpdatedTime(), url)
 		} else {
 			meta, err := ParseReleaseMetadata(body)
 			if err != nil {
-				return err
+				fmt.Printf("    %s\n    | ERROR: %s\n    | Url: %s\n", ident, err, url)
+				continue
 			}
 			fmt.Printf("    %s\n    | Last Updated: %s\n    | Url: %s\n", ident, meta.LastUpdatedTime(), url)
 		}
 	}
-	return nil
 }
 
 // ReadURL performs a GET and returns the response body, or "" if the file does
